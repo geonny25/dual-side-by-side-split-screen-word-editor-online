@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dual Independent Editor</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load html2pdf.js for PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        /* Custom styles for editors and resizer */
+        .editor {
+            min-height: 40vh; /* Changed from fixed height to min-height */
+            overflow: auto; /* Required for resize; enables independent internal scrolling */
+            resize: vertical; /* Enables user to drag the bottom-right corner vertically */
+            border: 1px solid #e5e7eb; /* Light gray border */
+            padding: 1rem;
+            outline: none;
+            border-radius: 0.5rem;
+            background-color: white;
+            transition: all 0.2s;
+        }
+        .editor:focus {
+            border-color: #3b82f6; /* Blue border on focus */
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5);
+        }
+        /* Style for the draggable handle */
+        .resizer {
+            width: 10px;
+            cursor: ew-resize;
+            background-color: #d1d5db; /* gray-300 */
+            transition: background-color 0.2s;
+            flex-shrink: 0;
+            margin: 0 4px; /* Add slight horizontal margin for separation */
+        }
+        .resizer:hover {
+            background-color: #9ca3af; /* gray-400 */
+        }
+    </style>
+    <script>
+        // Use a generic function to apply formatting commands to a specific editor
+        function applyFormat(command, editorId) {
+            const editor = document.getElementById(editorId);
+            if (editor) {
+                // To ensure the command executes on the correct element, we focus it first.
+                editor.focus();
+                document.execCommand(command, false, null);
+            }
+        }
+
+        // Function to download the right editor content as PDF
+        function downloadPDF() {
+            const editor = document.getElementById('right-editor');
+            
+            // Use html2pdf library to generate the PDF
+            html2pdf().from(editor).set({
+                margin: 10,
+                filename: 'document_draft.pdf',
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, logging: true, dpi: 192, letterRendering: true },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            }).save();
+        }
+
+        // Function to download the right editor content as a basic RTF/DOC file
+        // Note: Full DOCX is complex client-side. This creates a rich-text DOC file.
+        function downloadDOC() {
+            const editor = document.getElementById('right-editor');
+            const content = editor.innerHTML;
+            const filename = 'document_draft.doc';
+            const htmlContent = `
+                <html>
+                    <head>
+                        <meta charset="utf-8">
+                    </head>
+                    <body>
+                        ${content}
+                    </body>
+                </html>
+            `;
+            
+            const a = document.createElement('a');
+            a.href = 'data:application/msword;charset=utf-8,' + encodeURIComponent(htmlContent);
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        // Resizing logic for the horizontal splitter
+        document.addEventListener('DOMContentLoaded', () => {
+            const resizer = document.getElementById('resizer');
+            const leftPane = document.getElementById('left-pane');
+            const rightPane = document.getElementById('right-pane');
+            const container = document.getElementById('editor-container');
+
+            let isResizing = false;
+
+            // Handle touch for resizing (simulating mousedown/up/move)
+            const handleTouchStart = (e) => {
+                // Check if it's a touch event and we only care about the first touch point
+                if (e.touches && e.touches.length > 0) {
+                    e.preventDefault(); // Prevent default touch behavior (like scrolling)
+                    resizer.dispatchEvent(new MouseEvent('mousedown', {
+                        clientX: e.touches[0].clientX
+                    }));
+                }
+            };
+            const handleTouchMove = (e) => {
+                if (e.touches && e.touches.length > 0) {
+                    resizer.dispatchEvent(new MouseEvent('mousemove', {
+                        clientX: e.touches[0].clientX
+                    }));
+                }
+            };
+            const handleTouchEnd = () => {
+                resizer.dispatchEvent(new MouseEvent('mouseup'));
+            };
+
+            resizer.addEventListener('touchstart', handleTouchStart);
+            document.addEventListener('touchmove', handleTouchMove);
+            document.addEventListener('touchend', handleTouchEnd);
+
+
+            resizer.addEventListener('mousedown', (e) => {
+                isResizing = true;
+                // Prevent text selection during drag
+                document.body.style.userSelect = 'none';
+                document.body.style.cursor = 'ew-resize';
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing) return;
+
+                const containerRect = container.getBoundingClientRect();
+                // Calculate new width for the left pane based on mouse X position
+                // Subtracting 4px (half the resizer width) for better accuracy
+                let newLeftWidth = e.clientX - containerRect.left - 4; 
+                const totalWidth = containerRect.width;
+
+                // Apply minimum width constraints (e.g., 20% of total width)
+                const minWidthPercent = 15;
+                const minWidthPx = totalWidth * (minWidthPercent / 100);
+
+                if (newLeftWidth < minWidthPx) {
+                    newLeftWidth = minWidthPx;
+                } else if (newLeftWidth > totalWidth - minWidthPx) {
+                    newLeftWidth = totalWidth - minWidthPx;
+                }
+
+                const leftPercent = (newLeftWidth / totalWidth) * 100;
+                const rightPercent = 100 - leftPercent;
+
+                leftPane.style.width = `${leftPercent}%`;
+                rightPane.style.width = `${rightPercent}%`;
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isResizing) {
+                    isResizing = false;
+                    document.body.style.userSelect = '';
+                    document.body.style.cursor = '';
+                }
+            });
+        });
+    </script>
+</head>
+<body class="bg-gray-50 font-sans p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl font-extrabold text-gray-900 mb-2">Dual Independent Word Editor</h1>
+            <p class="text-gray-600">Edit content side-by-side with individual formatting controls. Drag the separator for horizontal resizing, or the **bottom-right corner** of the editor for vertical resizing.</p>
+        </header>
+
+        <!-- Container for side-by-side editors and resizer -->
+        <!-- Removed space-x-6, added relative positioning for the children to fit neatly -->
+        <div id="editor-container" class="flex w-full overflow-x-auto pb-4" style="min-height: 50vh;">
+
+            <!-- Left Editor Pane Wrapper (Starts at 50% width) -->
+            <div id="left-pane" class="flex-shrink-0" style="width: 50%;">
+                <div class="rounded-xl shadow-lg bg-white p-4 transition duration-300 hover:shadow-xl h-full mx-1">
+                    <h2 class="text-xl font-semibold text-gray-700 mb-3">Draft 1 (Source)</h2>
+
+                    <!-- Formatting Toolbar Left -->
+                    <div class="flex space-x-2 p-2 bg-gray-100 rounded-lg mb-3 border border-gray-200">
+                        <button onclick="applyFormat('bold', 'left-editor')" class="toolbar-btn" title="Bold">
+                            <span class="font-extrabold">B</span>
+                        </button>
+                        <button onclick="applyFormat('italic', 'left-editor')" class="toolbar-btn" title="Italic">
+                            <span class="italic">I</span>
+                        </button>
+                        <button onclick="applyFormat('underline', 'left-editor')" class="toolbar-btn" title="Underline">
+                            <span class="underline">U</span>
+                        </button>
+                    </div>
+                    <style>
+                        .toolbar-btn {
+                            @apply px-3 py-1 text-sm rounded-md text-gray-700 bg-white hover:bg-gray-200 transition duration-150 border border-gray-300;
+                        }
+                        .download-btn {
+                            @apply px-3 py-1 text-sm rounded-md text-white bg-indigo-500 hover:bg-indigo-600 transition duration-150 shadow-md;
+                        }
+                    </style>
+
+                    <!-- Editor Area Left -->
+                    <div id="left-editor"
+                         class="editor text-gray-800"
+                         contenteditable="true">
+                        <p>This is the <strong>first draft</strong>. It has its <em>own independent formatting</em>. Try dragging the gray bar to the left or right to change the size of this editor.</p><p>Line 2.</p><p>Line 3.</p><p>Line 4.</p><p>Line 5.</p><p>Line 6.</p><p>Line 7.</p><p>Line 8.</p><p>Line 9.</p><p>Line 10.</p><p>Line 11.</p><p>Line 12.</p><p>Line 13.</p><p>Line 14.</p><p>Line 15.</p><p>Line 16.</p><p>Line 17.</p><p>Line 18.</p><p>Line 19.</p><p>Line 20.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resizer Handle -->
+            <div id="resizer" class="resizer"></div>
+
+            <!-- Right Editor Pane Wrapper (Starts at 50% width) -->
+            <div id="right-pane" class="flex-shrink-0" style="width: 50%;">
+                <div class="rounded-xl shadow-lg bg-white p-4 transition duration-300 hover:shadow-xl h-full mx-1">
+                    <h2 class="text-xl font-semibold text-gray-700 mb-3">Draft 2 (Target)</h2>
+
+                    <!-- Formatting Toolbar Right -->
+                    <div class="flex space-x-2 p-2 bg-gray-100 rounded-lg mb-3 border border-gray-200">
+                        <button onclick="applyFormat('bold', 'right-editor')" class="toolbar-btn" title="Bold">
+                            <span class="font-extrabold">B</span>
+                        </button>
+                        <button onclick="applyFormat('italic', 'right-editor')" class="toolbar-btn" title="Italic">
+                            <span class="italic">I</span>
+                        </button>
+                        <button onclick="applyFormat('underline', 'right-editor')" class="toolbar-btn" title="Underline">
+                            <span class="underline">U</span>
+                        </button>
+                        
+                        <!-- Download Buttons -->
+                        <div class="h-6 w-px bg-gray-300 mx-1"></div>
+                        
+                        <button onclick="downloadPDF()" class="download-btn" title="Download as PDF">
+                            PDF
+                        </button>
+                        <button onclick="downloadDOC()" class="download-btn" title="Download as DOC (Rich Text)">
+                            DOC
+                        </button>
+                    </div>
+
+                    <!-- Editor Area Right -->
+                    <div id="right-editor"
+                         class="editor text-gray-800"
+                         contenteditable="true">
+                        <p>This side is ready to receive content from the left or be edited independently. Adjust the size of this editor by dragging the handle.</p>
+                        <p>This editor also has **independent scrolling** now. Use the **PDF** or **DOC** buttons above to export your final content!</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+</body>
+</html>
